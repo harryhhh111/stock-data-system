@@ -95,6 +95,12 @@
   `completed_ranges`/`pending_ranges`（`TSTZRANGE[]`）记录已完成与未完成区间；
   `cursor` + `cursor_applicable` 仅在来源支持稳定游标时续页。
   本表不能代替 `checked_through` 完整检查点。
+- `watchlist_news_sync_event` — hl-trader 上游资讯增量事件（2026-11-06）。
+  既有库执行 `scripts/add_watchlist_news_sync.sql`，再以
+  `scripts/backfill_watchlist_news_sync_events.py --apply` 幂等回填最新公告和来源快照。
+  `sync_seq BIGSERIAL` 只保证排序，不保证连续；`payload` 以 TEXT 保存事件发生时的
+  不可变 JSON 快照，兼容生产 SQL_ASCII 数据库。公告 revision、证券关联、LLM 字段和
+  来源语义状态变化与业务写入同事务追加；`bootstrap_key` 部分唯一索引保证回填幂等。
 
 整轮任务互斥锁（`core/announcements/sync.py`）逻辑名固定 `watchlist_announcements:US`，
 数值 advisory lock key 为 `0x414E4E4F554E4345`（ASCII "ANNOUNCE"），已核对避让

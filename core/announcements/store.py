@@ -13,6 +13,8 @@ from typing import Iterable
 
 import psycopg2.extras
 
+from core.announcements import news_sync
+
 logger = logging.getLogger(__name__)
 
 SEC_SOURCE_KIND = "sec"
@@ -84,6 +86,7 @@ def ensure_ir_source(conn, *, issuer: str, platform: str, allowed_domain: str,
         row = cur.fetchone()
     if row is None:
         raise RuntimeError(f"{source_kind} 来源注册失败: {issuer} {entry_url}")
+    news_sync.emit_source_event(conn, int(row[0]))
     return int(row[0])
 
 
@@ -134,6 +137,7 @@ def ensure_sec_source(conn, cik: str, *, parser_version: int) -> int:
         row = cur.fetchone()
     if row is None:
         raise RuntimeError(f"SEC 来源注册失败: CIK {cik}")
+    news_sync.emit_source_event(conn, int(row[0]))
     return int(row[0])
 
 
@@ -187,6 +191,7 @@ def upsert_check_state_attempt(
             (issuer, source_id, interval_minutes, attempt_at, status,
              next_due_at, error_class),
         )
+    news_sync.emit_source_event(conn, source_id)
 
 
 def upsert_check_state_success(
@@ -219,6 +224,7 @@ def upsert_check_state_success(
              attempt_at, next_due_at, checked_through,
              to_tstzrange_array([covered_add])),
         )
+    news_sync.emit_source_event(conn, source_id)
 
 
 # ── 公告写入（去重 / 修订 / last_seen）─────────────────────
@@ -250,7 +256,8 @@ class AnnouncementRecord:
 
 
 def _link_announcement_securities(cur, *, source_id: int, source_record_id: str,
-                                  stock_codes: list[str]) -> None:
+                                  stock_codes: list[str]) -> bool:
+    inserted = False
     for stock_code in stock_codes:
         cur.execute(
             """
@@ -262,6 +269,8 @@ def _link_announcement_securities(cur, *, source_id: int, source_record_id: str,
             """,
             (stock_code, source_id, source_record_id),
         )
+        inserted = inserted or cur.rowcount > 0
+    return inserted
 
 
 def upsert_announcement(conn, *, source_id: int, issuer: str,
@@ -295,10 +304,13 @@ def upsert_announcement(conn, *, source_id: int, issuer: str,
                 "UPDATE watchlist_announcement SET last_seen_at = %s WHERE id = %s",
                 (observed_at, existing[0]),
             )
-            _link_announcement_securities(
+            linked = _link_announcement_securities(
                 cur, source_id=source_id,
                 source_record_id=record.source_record_id,
                 stock_codes=stock_codes)
+            if linked:
+                news_sync.emit_announcement_event(
+                    conn, int(existing[0]), event_kind="relation")
             return "seen", int(existing[1])
         revision = 1 if existing is None else int(existing[1]) + 1
         cur.execute(
@@ -322,12 +334,16 @@ def upsert_announcement(conn, *, source_id: int, issuer: str,
              record.relation_reason, record.media_source,
              revision, is_backfill),
         )
+        inserted = cur.fetchone()
+        if inserted is None:
+            raise RuntimeError("公告并发写入未取得 revision 行")
         outcome = "inserted" if revision == 1 else "revised"
 
         _link_announcement_securities(
             cur, source_id=source_id,
             source_record_id=record.source_record_id,
             stock_codes=stock_codes)
+        news_sync.emit_announcement_event(conn, int(inserted[0]))
     return outcome, revision
 
 
@@ -339,23 +355,33 @@ def update_llm_fields(conn, *, source_id: int, source_record_id: str,
     revision 必须显式指定：inserted 是 1，revised 是新追加的最高版本——
     修订意味着内容已变，增强字段回写到最新版本行，不复用旧版本字段。
     """
-    sets, params = [], []
+    sets, params, compare_params, conditions = [], [], [], []
     for col, val in (("title_zh", title_zh), ("summary_zh", summary_zh),
                      ("importance", importance)):
         if val is not None:
             sets.append(f"{col} = %s")
             params.append(val)
+            compare_params.append(val)
+            conditions.append(f"{col} IS DISTINCT FROM %s")
     if not sets:
         return
     params.extend([source_id, source_record_id, revision])
+    params.extend(compare_params)
     with conn.cursor() as cur:
         cur.execute(
             f"""
             UPDATE watchlist_announcement SET {", ".join(sets)}
             WHERE source_id = %s AND source_record_id = %s AND revision = %s
+              AND ({' OR '.join(conditions)})
             """,
             params,
         )
+        changed = cur.rowcount > 0
+    if changed:
+        announcement_id = news_sync.latest_announcement_id(
+            conn, source_id, source_record_id, revision)
+        news_sync.emit_announcement_event(
+            conn, announcement_id, event_kind="llm")
 
 
 # ── 恢复进度 ───────────────────────────────────────────────
@@ -444,6 +470,9 @@ def record_gap(conn, issuer: str, source_id: int,
              f"{gap_range[1].astimezone(timezone.utc).isoformat()})",
              reason, detail),
         )
+        inserted = cur.rowcount > 0
+    if inserted:
+        news_sync.emit_source_event(conn, source_id)
 
 
 def has_open_gaps(conn, issuer: str, source_id: int) -> bool:

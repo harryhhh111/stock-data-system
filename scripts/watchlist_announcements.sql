@@ -279,3 +279,22 @@ ALTER TABLE watchlist_announcement ADD COLUMN IF NOT EXISTS title_zh TEXT;
 ALTER TABLE watchlist_announcement ADD COLUMN IF NOT EXISTS summary_zh TEXT;
 ALTER TABLE watchlist_announcement ADD COLUMN IF NOT EXISTS importance TEXT;
 ALTER TABLE watchlist_announcement_run ADD COLUMN IF NOT EXISTS dropped_count INTEGER;
+
+-- 上游资讯增量同步事件；既有库只需执行 scripts/add_watchlist_news_sync.sql。
+-- payload 使用 TEXT 保存 JSON，兼容 SQL_ASCII；读取端负责 json.loads。
+CREATE TABLE IF NOT EXISTS watchlist_news_sync_event (
+    sync_seq            BIGSERIAL PRIMARY KEY,
+    event_kind          TEXT NOT NULL,
+    announcement_id     BIGINT,
+    source_id           BIGINT,
+    bootstrap_key       TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload             TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_news_sync_bootstrap
+    ON watchlist_news_sync_event (bootstrap_key)
+    WHERE bootstrap_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_watchlist_news_sync_announcement
+    ON watchlist_news_sync_event (announcement_id, sync_seq);
+CREATE INDEX IF NOT EXISTS idx_watchlist_news_sync_source
+    ON watchlist_news_sync_event (source_id, sync_seq);

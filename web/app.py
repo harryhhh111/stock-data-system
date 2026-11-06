@@ -5,7 +5,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 import config
 from web.routes import health, dashboard, sync, quality, screener, analyzer, backtest, paper, strategy, storyline
-from web.routes import watchlist, hyperliquid
+from web.routes import watchlist, hyperliquid, hl_trader_integration
 
 
 def create_app() -> FastAPI:
@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(storyline.router, prefix="/api/v1", tags=["storyline"])
     app.include_router(watchlist.router, prefix="/api/v1", tags=["watchlist"])
     app.include_router(hyperliquid.router, prefix="/api/v1", tags=["hyperliquid"])
+    app.include_router(hl_trader_integration.router, prefix="/api/v1", tags=["integrations"])
 
     return app
 
