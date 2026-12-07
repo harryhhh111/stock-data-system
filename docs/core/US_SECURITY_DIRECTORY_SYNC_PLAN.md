@@ -252,5 +252,13 @@ submissions。§9.3 的冲突判定保留了真实历史差异，但原模型缺
   旧 CIK 的 69 条 filing 与 7297 条事实仍完整保留，历史数据未改写。
 - 生产 XOM 单股目录预览为 `success`、`collectable_scope=['XOM']`、无拒绝原因；证据：
   `build/financial_comparison/us_security_directory/20261207_060201_3169a6fc/summary.json`。
-  Web 已重启且健康检查通过，实际策略接口已返回 TTM 公告日。scheduler 仍需 root 重启加载新代码；
-  尚未执行正式 projection，预期跳过台账续期与整轮财务恢复也未完成。
+  Web 与 scheduler 均已重启并加载修复，实际策略接口已返回 TTM 公告日。
+- 20 个当前预期跳过项已按 2026-12-04 新鲜 SEC 证据复核并续期至 2027-03-04；GLOB 未续期。
+  重放此前失败分类得到 `blocking_failure=[]`，Phase C 回归 55 项通过。
+- 完整 US 财务编排一次成功：目录 success、20 项 expected-skip、blocking 为空，projection
+  `4859cfb3-cf18-4bbb-b789-f8d9a02ace98` 写入 5216 条 annual、1059 条 TTM；运行证据：
+  `build/financial_comparison/phaseC_sync/20261207_141912_1796624352948298903/summary.json`。
+  快照 2026 年 9 月季度从 4 只恢复至 827 只，MTDR/ADT/CHTR/XOM 均已进入三季度。
+- 实际 FCF+ROE 返回 30 条：25 条报告期为 2026-09-30、2 条为 2026-10-31，
+  30/30 有公告日；一条 2024 年旧数据正确显示过时。validate 另记录 3343 个错误、4698 个警告，
+  不作为内容质量已通过声明。30 个补充清单条目另有 review_by 过期告警，留待单独复核。
