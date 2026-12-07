@@ -329,6 +329,197 @@ def test_transaction_error_rolls_back_whole_batch(env):
     sql(dsn, "DROP FUNCTION fail_b_directory()")
 
 
+def test_xom_cik_lineage_preserves_history_and_rejects_third_cik(env):
+    dsn, load, _tmp = env
+    load([("XOM", "ExxonMobil Holdings Corp", "0002115436")])
+    sql(dsn, "INSERT INTO stock_info (stock_code, stock_name, market, cik) "
+             "VALUES ('XOM', 'ExxonMobil Holdings Corp', 'US', '0002115436')")
+    sql(dsn, "INSERT INTO us_filing VALUES ('XOM', '0000034088'), "
+             "('XOM', '0002115436')")
+    sql(dsn, "INSERT INTO us_financial_fact_version VALUES "
+             "('XOM', '0000034088'), ('XOM', '0002115436')")
+    before = sql(dsn, "SELECT stock_code, cik FROM us_financial_fact_version ORDER BY cik")
+
+    result = run(env, ["XOM"], apply=True)
+    assert result["status"] == "success"
+    assert result["collectable_scope"] == ["XOM"]
+    evidence = result["items"][0]["evidence"]
+    assert evidence["history_ciks"] == ["0000034088", "0002115436"]
+    assert evidence["cik_lineage"][0]["evidence_accession_no"] == "0000034088-26-000093"
+    assert sql(dsn, "SELECT stock_code, cik FROM us_financial_fact_version ORDER BY cik") == before
+
+    sql(dsn, "INSERT INTO us_financial_fact_version VALUES ('XOM', '0009999999')")
+    rejected = run(env, ["XOM"], apply=True)
+    assert rejected["status"] == "partial"
+    assert any("历史" in reason for reason in rejected["items"][0]["reasons"])
+
+
+def test_xom_cik_lineage_requires_registration_and_current_identity(env):
+    from unittest.mock import patch
+
+    dsn, load, _tmp = env
+    load([("XOM", "ExxonMobil Holdings Corp", "0002115436")])
+    sql(dsn, "INSERT INTO stock_info (stock_code, stock_name, market, cik) "
+             "VALUES ('XOM', 'ExxonMobil Holdings Corp', 'US', '0002115436')")
+    sql(dsn, "INSERT INTO us_filing VALUES ('XOM', '0000034088'), "
+             "('XOM', '0002115436')")
+    with patch("core.us_security_identity.load_cik_lineage", return_value=[]):
+        unregistered = run(env, ["XOM"], apply=True)
+    assert unregistered["status"] == "partial"
+    assert any("历史" in reason for reason in unregistered["items"][0]["reasons"])
+
+    sql(dsn, "UPDATE stock_info SET cik='0000034088' WHERE stock_code='XOM'")
+    mismatched = run(env, ["XOM"], apply=True)
+    assert mismatched["status"] == "partial"
+    assert any("连续性登记当前值" in reason for reason in mismatched["items"][0]["reasons"])
+
+    sql(dsn, "UPDATE stock_info SET cik='0002115436' WHERE stock_code='XOM'")
+    sql(dsn, "INSERT INTO stock_info (stock_code, stock_name, market, cik) "
+             "VALUES ('OTHER', 'Other', 'US', '0000034088')")
+    occupied = run(env, ["XOM"], apply=True)
+    assert occupied["status"] == "partial"
+    assert any("仍被" in reason for reason in occupied["items"][0]["reasons"])
+
+
+def test_xom_cik_migration_preview_apply_and_idempotence(env):
+    from unittest.mock import patch
+
+    from scripts.apply_us_cik_lineage import run_lineage_migration
+
+    dsn, _load, _tmp = env
+    sql(dsn, "INSERT INTO stock_info (stock_code, stock_name, market, cik) "
+             "VALUES ('XOM', 'EXXON MOBIL CORP', 'US', '0000034088')")
+    sql(dsn, "INSERT INTO us_filing VALUES ('XOM', '0000034088'), "
+             "('XOM', '0002115436')")
+    sql(dsn, "INSERT INTO us_financial_fact_version VALUES "
+             "('XOM', '0000034088'), ('XOM', '0002115436')")
+    before = sql(dsn, "SELECT stock_code, cik FROM us_financial_fact_version ORDER BY cik")
+
+    preview = run_lineage_migration("XOM", verify_sec=False)
+    assert preview["status"] == "preview_not_applied"
+    assert preview["business_writes"] == 0
+    assert sql(dsn, "SELECT cik FROM stock_info WHERE stock_code='XOM'") == [("0000034088",)]
+
+    sql(dsn, "INSERT INTO stock_info (stock_code, stock_name, market, cik) "
+             "VALUES ('OTHER', 'Other', 'US', '0002115436')")
+    with pytest.raises(ValueError, match="占用"):
+        run_lineage_migration("XOM", apply=True, verify_sec=False)
+    assert sql(dsn, "SELECT cik FROM stock_info WHERE stock_code='XOM'") == [("0000034088",)]
+    sql(dsn, "DELETE FROM stock_info WHERE stock_code='OTHER'")
+
+    applied = run_lineage_migration("XOM", apply=True, verify_sec=False)
+    assert applied["status"] == "applied"
+    assert applied["business_writes"] == 1
+    assert applied["database_cik_after"] == "0002115436"
+    assert sql(dsn, "SELECT stock_code, cik FROM us_financial_fact_version ORDER BY cik") == before
+
+    repeated = run_lineage_migration("XOM", apply=True, verify_sec=False)
+    assert repeated["status"] == "already_applied"
+    assert repeated["business_writes"] == 0
+
+
+def test_xom_sec_evidence_requires_shared_accession():
+    from unittest.mock import MagicMock, patch
+
+    from core.us_security_identity import load_cik_lineage
+    from scripts.apply_us_cik_lineage import verify_sec_lineage
+
+    entry = load_cik_lineage()[0]
+
+    def response(cik, name, tickers, accessions):
+        result = MagicMock()
+        result.json.return_value = {
+            "cik": cik, "name": name, "tickers": tickers,
+            "filings": {"recent": {"accessionNumber": accessions}},
+        }
+        return result
+
+    previous = response("0000034088", "EXXON MOBIL CORP", [], [entry.evidence_accession_no])
+    current = response(
+        "0002115436", "ExxonMobil Holdings Corp", ["XOM"], [entry.evidence_accession_no])
+    with patch("core.sec_client.get", side_effect=[previous, current]) as get:
+        evidence = verify_sec_lineage(entry)
+    assert get.call_count == 2
+    assert evidence["evidence_accession_no"] == entry.evidence_accession_no
+
+    missing = response("0002115436", "ExxonMobil Holdings Corp", ["XOM"], ["other"])
+    with patch("core.sec_client.get", side_effect=[previous, missing]):
+        with pytest.raises(ValueError, match="共同 accession"):
+            verify_sec_lineage(entry)
+
+
+def test_xom_projection_deduplicates_shared_accession_across_ciks(
+        env, monkeypatch, request):
+    dsn, load, _tmp = env
+    load([("XOM", "ExxonMobil Holdings Corp", "0002115436")])
+    sql(dsn, "INSERT INTO stock_info (stock_code, stock_name, market, cik) "
+             "VALUES ('XOM', 'ExxonMobil Holdings Corp', 'US', '0002115436')")
+    sql(dsn, """
+        ALTER TABLE us_financial_fact_version
+            ADD fact_version_id INTEGER,
+            ADD statement VARCHAR(20), ADD standard_field VARCHAR(100),
+            ADD period_kind VARCHAR(10), ADD period_start DATE,
+            ADD report_date DATE, ADD unit VARCHAR(50),
+            ADD value_hash TEXT, ADD value_numeric NUMERIC, ADD value_text TEXT,
+            ADD accession_no TEXT, ADD form VARCHAR(20), ADD filed_date DATE,
+            ADD dimensions JSONB, ADD sec_tag TEXT, ADD context_hash TEXT,
+            ADD fiscal_period_raw TEXT
+    """)
+    sql(dsn, """
+        CREATE TABLE us_financial_fact_exclusion (
+            fact_version_id INTEGER, reason_code TEXT,
+            effective_from TIMESTAMPTZ, status TEXT
+        )
+    """)
+
+    def restore_fact_schema():
+        sql(dsn, "DROP TABLE us_financial_fact_exclusion")
+        sql(dsn, "DROP TABLE us_financial_fact_version")
+        sql(dsn, "CREATE TABLE us_financial_fact_version "
+                 "(stock_code VARCHAR(20), cik VARCHAR(20))")
+
+    request.addfinalizer(restore_fact_schema)
+    for fact_id, cik in ((1, "0000034088"), (2, "0002115436")):
+        sql(dsn, """
+            INSERT INTO us_financial_fact_version (
+                fact_version_id, stock_code, cik, statement, standard_field,
+                period_kind, period_start, report_date, unit, value_hash,
+                value_numeric, accession_no, form, filed_date, dimensions,
+                sec_tag, context_hash, fiscal_period_raw
+            ) VALUES (%s, 'XOM', %s, 'income', 'revenues',
+                'duration', '2026-04-01', '2026-06-30', 'USD', 'h1',
+                100, '0000034088-26-000093', '10-Q', '2026-08-03', '{}'::jsonb,
+                'Revenues', 'ctx1', 'Q2')
+        """, (fact_id, cik))
+    sql(dsn, """
+        INSERT INTO us_financial_fact_version (
+            fact_version_id, stock_code, cik, statement, standard_field,
+            period_kind, period_start, report_date, unit, value_hash,
+            value_numeric, accession_no, form, filed_date, dimensions,
+            sec_tag, context_hash, fiscal_period_raw
+        ) VALUES (3, 'XOM', '0000034088', 'income', 'revenues',
+            'duration', '2025-01-01', '2025-12-31', 'USD', 'h2',
+            400, '0000034088-26-000045', '10-K', '2026-02-18', '{}'::jsonb,
+            'Revenues', 'ctx2', 'FY')
+    """)
+
+    from core.selectors.us_financial import USFactSelector
+    from scripts import project_us_financial_snapshots as projection
+    monkeypatch.setattr(USFactSelector, "_load_restatement_reviews", lambda self, ids: {})
+    facts = projection._fetch_facts(["XOM"], ["revenues"])
+    shared = [fact for fact in facts if fact.accession_no == "0000034088-26-000093"]
+    assert len(shared) == 1
+    assert shared[0].stock_code == "XOM"
+    assert {fact.stock_code for fact in facts} == {"XOM"}
+
+    monkeypatch.setattr(projection, "_fetch_facts", lambda codes, fields: facts)
+    projected = projection.run_projection(stocks=["XOM"], dry_run=True)
+    assert projected["stocks"] == 1
+    assert projected["annual_rows"] == 1
+    assert projected["ttm_rows"] <= 1
+    assert projected["dry_run"] is True
+
+
 def test_downstream_consumers_preserve_missing_data_boundaries(env, monkeypatch):
     dsn, load, _tmp = env
     load([("CRWV", "CoreWeave, Inc.", "0001769628")])

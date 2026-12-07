@@ -13,6 +13,7 @@ from core.us_security_identity import (
     ACTIVE_US_CONDITION,
     SymbolRow,
     current_ticker_for,
+    load_cik_lineage,
     resolve_us_symbol,
     resolve_us_symbols_batch,
     validate_us_security_symbols,
@@ -28,6 +29,67 @@ BATCH = [
     _sym("BNY", "BK", "0001390777", "current"),
     _sym("CWEN-A", "CWEN", "0001567683", "legacy"),
 ]
+
+_LINEAGE_HEADER = (
+    "stock_code,previous_cik,current_cik,evidence_accession_no,"
+    "effective_date,evidence_ref,verified_at\n"
+)
+
+
+def _lineage_text(**overrides):
+    values = {
+        "stock_code": "XOM",
+        "previous_cik": "0000034088",
+        "current_cik": "0002115436",
+        "evidence_accession_no": "0000034088-26-000093",
+        "effective_date": "2026-07-01",
+        "evidence_ref": None,
+        "verified_at": "2026-12-04",
+    }
+    values.update(overrides)
+    if values["evidence_ref"] is None:
+        values["evidence_ref"] = (
+            f"https://data.sec.gov/submissions/CIK{values['previous_cik']}.json "
+            f"https://data.sec.gov/submissions/CIK{values['current_cik']}.json"
+        )
+    return (
+        f"{values['stock_code']},{values['previous_cik']},{values['current_cik']},"
+        f"{values['evidence_accession_no']},{values['effective_date']},"
+        f"\"{values['evidence_ref']}\",{values['verified_at']}"
+    )
+
+
+def _write_lineage(tmp_path, rows):
+    path = tmp_path / "lineage.csv"
+    path.write_text(_LINEAGE_HEADER + "\n".join(rows) + "\n")
+    return path
+
+
+class TestCikLineage:
+    def test_xom_lineage_loads(self):
+        rows = load_cik_lineage()
+        assert len(rows) == 1
+        assert rows[0].stock_code == "XOM"
+        assert rows[0].previous_cik == "0000034088"
+        assert rows[0].current_cik == "0002115436"
+
+    @pytest.mark.parametrize("overrides,error", [
+        ({"evidence_ref": ""}, "SEC 证据不完整"),
+        ({"previous_cik": "bad"}, "CIK 非法"),
+        ({"previous_cik": "0002115436"}, "旧新 CIK 相同"),
+    ])
+    def test_invalid_lineage_rejected(self, tmp_path, overrides, error):
+        path = _write_lineage(tmp_path, [_lineage_text(**overrides)])
+        with pytest.raises(ValueError, match=error):
+            load_cik_lineage(path)
+
+    def test_multiple_current_ciks_rejected(self, tmp_path):
+        path = _write_lineage(tmp_path, [
+            _lineage_text(),
+            _lineage_text(previous_cik="0000000001", current_cik="0000000002"),
+        ])
+        with pytest.raises(ValueError, match="多个当前 CIK"):
+            load_cik_lineage(path)
 
 
 class TestValidation:

@@ -152,6 +152,11 @@ def _decide(conn, *, planned_scope: list[str], raw_index_tickers: set[str],
             source_error: str | None) -> tuple[list[dict], list[str]]:
     state = _load_db_state(conn, planned_scope)
     _validate_identity_rows()
+    from core.us_security_identity import load_cik_lineage
+
+    lineage_by_code: dict[str, list] = {}
+    for row in load_cik_lineage():
+        lineage_by_code.setdefault(row.stock_code, []).append(row)
     stocks = {r["stock_code"]: r for r in state["stocks"]}
     us_stocks = {code: r for code, r in stocks.items() if r["market"] == "US"}
     symbols_by_ticker: dict[str, list[dict]] = {}
@@ -236,7 +241,34 @@ def _decide(conn, *, planned_scope: list[str], raw_index_tickers: set[str],
         elif us_info["cik"] is None:
             notes.append("已有行 cik 为空；本片不回填，使用已核对身份采集")
 
-        if expected_cik and historical_ciks and historical_ciks != {expected_cik}:
+        lineage_evidence = []
+        allowed_historical_ciks = {expected_cik} if expected_cik else set()
+        for entry in lineage_by_code.get(code, []):
+            lineage_evidence.append({
+                "previous_cik": entry.previous_cik,
+                "current_cik": entry.current_cik,
+                "evidence_accession_no": entry.evidence_accession_no,
+                "effective_date": entry.effective_date,
+                "evidence_ref": entry.evidence_ref,
+                "verified_at": entry.verified_at,
+            })
+            if expected_cik != entry.current_cik:
+                reasons.append(
+                    f"CIK 连续性登记当前值 {entry.current_cik} 与候选 {expected_cik} 不一致")
+            if not sec:
+                reasons.append(f"CIK 连续性登记要求 SEC 唯一 ticker 映射: {raw}")
+            elif sec["cik"] != entry.current_cik:
+                reasons.append(
+                    f"SEC 当前 CIK {sec['cik']} 与连续性登记 {entry.current_cik} 不一致")
+            previous_occupants = sorted(
+                c for c, row in us_stocks.items()
+                if c != code and normalize_cik(row["cik"]) == entry.previous_cik)
+            if previous_occupants:
+                reasons.append(
+                    f"历史 CIK {entry.previous_cik} 仍被 {previous_occupants} 使用")
+            allowed_historical_ciks.add(entry.previous_cik)
+        if expected_cik and historical_ciks \
+                and not historical_ciks.issubset(allowed_historical_ciks):
             reasons.append(f"历史 filing/companyfacts CIK {sorted(historical_ciks)} "
                            f"与候选 CIK {expected_cik} 冲突")
         for symbol in symbol_rows:
@@ -271,6 +303,7 @@ def _decide(conn, *, planned_scope: list[str], raw_index_tickers: set[str],
                 "sec_ticker": raw,
                 "stock_info": "existing" if us_info else "missing",
                 "history_ciks": sorted(historical_ciks),
+                "cik_lineage": lineage_evidence,
                 "companyfacts_cache": cache,
             },
             "insert_result": "not_attempted",

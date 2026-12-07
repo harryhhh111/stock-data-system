@@ -7,18 +7,29 @@
 - 财务 CIK(发行人身份,SEC CompanyFacts 按它抓取);
 - 项目 canonical stock_code(历史主键,不批量 rename)。
 
-本模块只做交易代码与 canonical 的映射解析与冲突校验;SEC 同步按 CIK,
-不经过本表(见 §3.1 CIK 优先 fetch)。
+本模块处理交易代码与 canonical 的映射解析、冲突校验及受控 CIK 连续性登记；
+SEC 同步按 stock_info.cik 的当前值抓取(见 §3.1 CIK 优先 fetch)。
 """
 from __future__ import annotations
 
+import csv
 import logging
+import re
 from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 from typing import Optional
 
 from db import execute
 
 logger = logging.getLogger(__name__)
+
+_CIK_LINEAGE_PATH = (
+    Path(__file__).resolve().parents[1] / "docs" / "core" / "US_SECURITY_CIK_LINEAGE.csv"
+)
+_LINEAGE_CODE_RE = re.compile(r"[A-Z0-9-]{1,20}")
+_LINEAGE_CIK_RE = re.compile(r"[0-9]{10}")
+_LINEAGE_ACCESSION_RE = re.compile(r"[0-9]{10}-[0-9]{2}-[0-9]{6}")
 
 # 活跃 US universe 谓词(§3.4):当前证券范围的唯一口径,退市股不出现在
 # scheduler scope/行情/dashboard/筛选器/中位数/校验/projection;
@@ -32,6 +43,82 @@ class SymbolRow:
     canonical_stock_code: str
     cik: str
     symbol_role: str  # 'current' | 'legacy'
+
+
+@dataclass(frozen=True)
+class CikLineageRow:
+    stock_code: str
+    previous_cik: str
+    current_cik: str
+    evidence_accession_no: str
+    effective_date: date
+    evidence_ref: str
+    verified_at: date
+
+
+def load_cik_lineage(path: str | Path | None = None) -> list[CikLineageRow]:
+    source = Path(path) if path is not None else _CIK_LINEAGE_PATH
+    required = {
+        "stock_code", "previous_cik", "current_cik", "evidence_accession_no",
+        "effective_date", "evidence_ref", "verified_at",
+    }
+    try:
+        handle = source.open(newline="", encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"CIK 连续性登记不可读: {source}: {exc}") from exc
+    with handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or not required.issubset(reader.fieldnames):
+            raise ValueError(f"CIK 连续性登记缺少必需列: {source}")
+        rows: list[CikLineageRow] = []
+        seen: set[tuple[str, str, str, str]] = set()
+        current_by_code: dict[str, str] = {}
+        for line_number, raw in enumerate(reader, start=2):
+            code = (raw.get("stock_code") or "").strip().upper()
+            previous = (raw.get("previous_cik") or "").strip()
+            current = (raw.get("current_cik") or "").strip()
+            accession = (raw.get("evidence_accession_no") or "").strip()
+            evidence = (raw.get("evidence_ref") or "").strip()
+            if not _LINEAGE_CODE_RE.fullmatch(code):
+                raise ValueError(f"CIK 连续性登记第 {line_number} 行 canonical code 非法")
+            if not _LINEAGE_CIK_RE.fullmatch(previous) or not previous.strip("0") \
+                    or not _LINEAGE_CIK_RE.fullmatch(current) or not current.strip("0"):
+                raise ValueError(f"CIK 连续性登记第 {line_number} 行 CIK 非法")
+            if previous == current:
+                raise ValueError(f"CIK 连续性登记第 {line_number} 行旧新 CIK 相同")
+            if not _LINEAGE_ACCESSION_RE.fullmatch(accession):
+                raise ValueError(f"CIK 连续性登记第 {line_number} 行 accession 非法")
+            try:
+                effective_date = date.fromisoformat((raw.get("effective_date") or "").strip())
+                verified_at = date.fromisoformat((raw.get("verified_at") or "").strip())
+            except ValueError as exc:
+                raise ValueError(f"CIK 连续性登记第 {line_number} 行日期非法") from exc
+            evidence_urls = set(evidence.split())
+            expected_urls = {
+                f"https://data.sec.gov/submissions/CIK{previous}.json",
+                f"https://data.sec.gov/submissions/CIK{current}.json",
+            }
+            if not expected_urls.issubset(evidence_urls):
+                raise ValueError(f"CIK 连续性登记第 {line_number} 行 SEC 证据不完整")
+            key = (code, previous, current, accession)
+            if key in seen:
+                raise ValueError(f"CIK 连续性登记重复: {key}")
+            if code in current_by_code and current_by_code[code] != current:
+                raise ValueError(f"CIK 连续性登记 {code} 存在多个当前 CIK")
+            seen.add(key)
+            current_by_code[code] = current
+            rows.append(CikLineageRow(
+                stock_code=code,
+                previous_cik=previous,
+                current_cik=current,
+                evidence_accession_no=accession,
+                effective_date=effective_date,
+                evidence_ref=evidence,
+                verified_at=verified_at,
+            ))
+    if not rows:
+        raise ValueError(f"CIK 连续性登记为空: {source}")
+    return rows
 
 
 def load_symbols() -> list[SymbolRow]:

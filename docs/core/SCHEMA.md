@@ -547,6 +547,22 @@ CREATE UNIQUE INDEX idx_us_sec_sym_one_current
 冲突校验由 `core/us_security_identity.validate_us_security_symbols()` 启动期执行
 (跨表规则:current ticker 不得撞另一 active stock_code、CIK 必须与 stock_info 一致等)。
 
+### US 当前 CIK 与历史 CIK 连续性（2026-12-07）
+
+`stock_info.cik` 是 SEC 财务和公告抓取的**当前发行人 CIK**。合法控股主体重组可能使同一
+canonical `stock_code` 的不可变 filing / version facts 同时保留旧、新 CIK；历史事实不重写、
+不删除，也不因此创建第二只证券。
+
+经审核的连续性登记位于 `docs/core/US_SECURITY_CIK_LINEAGE.csv`，由
+`core.us_security_identity.load_cik_lineage()` 严格解析。每行记录 canonical code、旧/新 CIK、
+共同 SEC accession、生效日期、两个 SEC submissions 证据 URL 和复核日。目录只接受登记集合内的
+历史 CIK，且当前 `stock_info.cik`、SEC 当前 ticker 映射和登记的新 CIK 必须一致；第三个 CIK、
+旧 CIK 被其他 canonical 占用、登记缺失或不一致仍然阻断。该登记不是 expected-skip 豁免。
+
+`scripts/apply_us_cik_lineage.py` 默认只预览 SEC 与数据库证据；显式 `--apply` 也仅更新当前
+`stock_info.cik`，不改写 filing、version facts 或 raw snapshot。当前仅登记 XOM
+`0000034088 → 0002115436`，生产 apply 仍需单独授权。
+
 ### market_cap_backfill_audit（历史市值 PIT 回算审计）
 
 追踪 `scripts/backfill_historical_market_cap.py` 的逐行写入记录，支持按 `batch_id` 精确回滚。

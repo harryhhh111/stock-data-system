@@ -229,3 +229,24 @@
 - **目录变化触发投影**：本轮目录有插入时，即使财务已有数据全部跳过也执行 projection；后续零新增轮次增加“范围内已有版本事实但缺 current TTM”检查，覆盖插入后被阻断、恢复后仍需补展示快照的场景。无事实主体不会因此反复触发投影。
 - **后续异常统一留证**：目录/财务结果先进入摘要上下文，再执行对账、R2、projection 和 validate；未预期异常由统一外层写失败摘要并记录 `failure_stage`，不再因对账连接异常丢失本轮目录结果。已成功写出的阻断摘要不重复覆盖。
 - 新增回归覆盖 Codex 三个原始复现，以及上一轮插入后缺 TTM 的恢复投影、对账异常和 projection 异常。XOM 历史 CIK 冲突仍是独立上线阻塞项，本轮修正不构成生产放行。
+
+### 9.5 XOM 合法 CIK 重组支持（2026-12-07，本地实现，生产待授权）
+
+后续 SEC 复核确认 XOM 并非混入无关发行人：`0002115436` 为当前 `ExxonMobil Holdings Corp`
+及 XOM ticker，旧 `0000034088` 已无 ticker；共同 10-Q `0000034088-26-000093` 同时列在新旧
+submissions。§9.3 的冲突判定保留了真实历史差异，但原模型缺少经证据审核的 CIK 连续性表达。
+
+- 新增 `docs/core/US_SECURITY_CIK_LINEAGE.csv` 与严格解析，只登记 XOM
+  `0000034088 → 0002115436`。目录接受这条证据链内的旧新 CIK，第三个 CIK、登记缺失、当前身份
+  不一致或旧 CIK 被其他 canonical 占用仍阻断。
+- 新增 `scripts/apply_us_cik_lineage.py`：默认只预览 SEC 新旧 submissions、共同 accession 和
+  数据库前置状态；显式 apply 仅更新当前 `stock_info.cik`，不改写历史 filing、version facts、
+  raw snapshot 或 canonical stock code。
+- 隔离验证覆盖迁移 dry-run/apply/幂等、SEC 证据缺失、身份占用、目录正负路径及共同 accession
+  跨 CIK 的 projection 去重。身份、目录、Phase C 与筛选快照联合回归 112 项通过。
+- 真实 dry-run 已通过：SEC 返回旧主体 `EXXON MOBIL CORP`、新主体
+  `ExxonMobil Holdings Corp`、当前 ticker XOM 和共同 accession；数据库预览为
+  `0000034088 → 0002115436`，filing 计数旧/新为 69/1，version facts 为 7297/102，
+  `business_writes=0`。只读复核生产 `stock_info.cik` 仍为 `0000034088`。
+- 截至本记录，尚未执行生产 apply、部署或正式 projection。XOM 代码路径修复不代表预期跳过台账
+  已续期，也不代表整轮财务同步或全站财务新鲜度已经恢复。
