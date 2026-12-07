@@ -561,7 +561,7 @@ canonical `stock_code` 的不可变 filing / version facts 同时保留旧、新
 
 `scripts/apply_us_cik_lineage.py` 默认只预览 SEC 与数据库证据；显式 `--apply` 也仅更新当前
 `stock_info.cik`，不改写 filing、version facts 或 raw snapshot。当前仅登记 XOM
-`0000034088 → 0002115436`，生产 apply 仍需单独授权。
+`0000034088 → 0002115436`；该生产迁移已于 2026-12-07 经单独授权执行并通过只读复核。
 
 ### market_cap_backfill_audit（历史市值 PIT 回算审计）
 

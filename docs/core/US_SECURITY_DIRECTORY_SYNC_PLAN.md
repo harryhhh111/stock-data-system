@@ -230,7 +230,7 @@
 - **后续异常统一留证**：目录/财务结果先进入摘要上下文，再执行对账、R2、projection 和 validate；未预期异常由统一外层写失败摘要并记录 `failure_stage`，不再因对账连接异常丢失本轮目录结果。已成功写出的阻断摘要不重复覆盖。
 - 新增回归覆盖 Codex 三个原始复现，以及上一轮插入后缺 TTM 的恢复投影、对账异常和 projection 异常。XOM 历史 CIK 冲突仍是独立上线阻塞项，本轮修正不构成生产放行。
 
-### 9.5 XOM 合法 CIK 重组支持（2026-12-07，本地实现，生产待授权）
+### 9.5 XOM 合法 CIK 重组支持（2026-12-07，生产 XOM 已迁移）
 
 后续 SEC 复核确认 XOM 并非混入无关发行人：`0002115436` 为当前 `ExxonMobil Holdings Corp`
 及 XOM ticker，旧 `0000034088` 已无 ticker；共同 10-Q `0000034088-26-000093` 同时列在新旧
@@ -244,9 +244,13 @@ submissions。§9.3 的冲突判定保留了真实历史差异，但原模型缺
   raw snapshot 或 canonical stock code。
 - 隔离验证覆盖迁移 dry-run/apply/幂等、SEC 证据缺失、身份占用、目录正负路径及共同 accession
   跨 CIK 的 projection 去重。身份、目录、Phase C 与筛选快照联合回归 112 项通过。
-- 真实 dry-run 已通过：SEC 返回旧主体 `EXXON MOBIL CORP`、新主体
-  `ExxonMobil Holdings Corp`、当前 ticker XOM 和共同 accession；数据库预览为
-  `0000034088 → 0002115436`，filing 计数旧/新为 69/1，version facts 为 7297/102，
-  `business_writes=0`。只读复核生产 `stock_info.cik` 仍为 `0000034088`。
-- 截至本记录，尚未执行生产 apply、部署或正式 projection。XOM 代码路径修复不代表预期跳过台账
-  已续期，也不代表整轮财务同步或全站财务新鲜度已经恢复。
+- 真实 dry-run 通过：SEC 返回旧主体 `EXXON MOBIL CORP`、新主体
+  `ExxonMobil Holdings Corp`、当前 ticker XOM 和共同 accession；预览期间
+  `business_writes=0`。
+- 经用户明确授权后，生产 apply 返回 `applied` 和 `business_writes=1`，XOM 当前 CIK 从
+  `0000034088` 更新为 `0002115436`。只读复核 filing 总数 70、version facts 总数 7399，
+  旧 CIK 的 69 条 filing 与 7297 条事实仍完整保留，历史数据未改写。
+- 生产 XOM 单股目录预览为 `success`、`collectable_scope=['XOM']`、无拒绝原因；证据：
+  `build/financial_comparison/us_security_directory/20261207_060201_3169a6fc/summary.json`。
+  Web 已重启且健康检查通过，实际策略接口已返回 TTM 公告日。scheduler 仍需 root 重启加载新代码；
+  尚未执行正式 projection，预期跳过台账续期与整轮财务恢复也未完成。
