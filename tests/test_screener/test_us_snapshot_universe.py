@@ -179,6 +179,12 @@ class TestFlagDispatch:
         snap.assert_called_once_with("Ind", "AAA")
         legacy_sql.assert_not_called()
 
+    def test_snapshot_universe_exposes_notice_date_alias(self):
+        raw = _raw_universe_rows()
+        with patch.object(query_us, "load_us_snapshot_universe", return_value=raw):
+            out = screener_query.get_us_universe_snapshot()
+        assert out["ttm_notice_date"].equals(raw["ttm_filed_date"])
+
     def test_strategy_wrapper_uses_snapshot_universe(self, monkeypatch):
         """strategy wrapper 经 get_us_universe 自动分发，固定权重/行业排除不变。"""
         monkeypatch.setenv("US_SCREENER_SNAPSHOT_CURRENT", "1")

@@ -259,6 +259,7 @@ def get_us_universe_snapshot() -> pd.DataFrame:
 
     # 列契约对齐 legacy get_us_universe：下游 filters/scorer/presets 无需改动。
     df["trade_date"] = df["quote_date"]
+    df["ttm_notice_date"] = df["ttm_filed_date"]
     df["float_market_cap"] = None
     df["total_liab"] = df["total_liabilities"]
     # parent_equity 即 PB 分母：TTM snapshot 的 parent equity，不做现场 selector fallback。
