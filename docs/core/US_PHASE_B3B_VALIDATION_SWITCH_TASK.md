@@ -56,8 +56,8 @@ CN_A/CN_HK 校验、市值日环比检查、跨源信息记录均不在本任务
 
 1. 用 `USFactSelector(latest-restated)` 批量选择以下字段的全历史（annual + quarterly,
    USD duration/instant):revenues、net_income、total_assets、total_liabilities、
-   total_equity、total_equity_including_nci、total_current_assets、cash_and_equivalents、
-   net_cash_from_operations;
+   total_equity、total_equity_including_nci、redeemable_noncontrolling_interest、
+   total_current_assets、cash_and_equivalents、net_cash_from_operations;
 2. **pivot 粒度不得提前合并**：保留
    `stock_code, period_kind, period_start, report_date, unit, form / fiscal_period`，
    一行一个事实。同一报告日可能同时存在年度、季度累计与单季事实（旧表按 report_type

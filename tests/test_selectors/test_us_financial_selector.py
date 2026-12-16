@@ -241,6 +241,27 @@ def test_same_accession_uses_canonical_revenue_tag():
     assert selected[0].fact_version_id == 2
 
 
+def test_same_accession_uses_canonical_redeemable_nci_tag():
+    facts = [
+        {
+            "fact_version_id": 1,
+            "standard_field": "redeemable_noncontrolling_interest",
+            "accession_no": "accn-1",
+            "sec_tag": "RedeemableNoncontrollingInterestEquityOtherCarryingAmount",
+        },
+        {
+            "fact_version_id": 2,
+            "standard_field": "redeemable_noncontrolling_interest",
+            "accession_no": "accn-1",
+            "sec_tag": "RedeemableNoncontrollingInterestEquityCarryingAmount",
+        },
+    ]
+
+    selected = USFactSelector._filter_canonical_tag_candidates(facts)
+
+    assert [fact["fact_version_id"] for fact in selected] == [2]
+
+
 def test_same_accession_revenue_uses_consolidated_value_not_static_tag_order():
     selector = USFactSelector()
     facts = [

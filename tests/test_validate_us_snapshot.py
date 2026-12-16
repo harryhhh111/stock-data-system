@@ -290,6 +290,51 @@ class TestLogicSnapshot:
         )
         assert not any(i.check_name == "balance_equation" for i in issues)
 
+    def test_redeemable_nci_completes_parent_equity_equation(self):
+        issues = []
+        vus.check_logic_us_snapshot(
+            [_pivot_row(total_assets=360.0, total_liabilities=290.0,
+                        total_equity=50.0, redeemable_noncontrolling_interest=20.0)],
+            issues,
+        )
+        assert not any(i.check_name == "balance_equation" for i in issues)
+
+    def test_achc_redeemable_nci_regression(self):
+        issues = []
+        vus.check_logic_us_snapshot(
+            [_pivot_row(
+                stock_code="ACHC",
+                report_date=date(2026, 9, 30),
+                total_assets=5554590000.0,
+                total_liabilities=3302222000.0,
+                total_equity=2022492000.0,
+                redeemable_noncontrolling_interest=229876000.0,
+            )],
+            issues,
+        )
+        assert not any(i.check_name == "balance_equation" for i in issues)
+
+    def test_redeemable_nci_combines_with_equity_including_nci(self):
+        issues = []
+        vus.check_logic_us_snapshot(
+            [_pivot_row(total_assets=370.0, total_liabilities=290.0,
+                        total_equity=50.0, total_equity_including_nci=60.0,
+                        redeemable_noncontrolling_interest=20.0)],
+            issues,
+        )
+        assert not any(i.check_name == "balance_equation" for i in issues)
+
+    def test_incorrect_redeemable_nci_still_fails_equation(self):
+        issues = []
+        vus.check_logic_us_snapshot(
+            [_pivot_row(total_assets=380.0, total_liabilities=290.0,
+                        total_equity=50.0, redeemable_noncontrolling_interest=20.0)],
+            issues,
+        )
+        broken = [i for i in issues if i.check_name == "balance_equation"]
+        assert len(broken) == 1
+        assert "redeemable_nci" in broken[0].field_name
+
     def test_cash_exceeds_current_assets(self):
         issues = []
         vus.check_logic_us_snapshot(

@@ -193,6 +193,10 @@ BALANCE_TAG_PRIORITY: dict[str, list[str]] = {
     "accumulated_other_ci": ["AccumulatedOtherComprehensiveIncomeLossNetOfTax"],
     "treasury_stock": ["TreasuryStockValue"],
     "noncontrolling_interest": ["NoncontrollingInterest"],
+    "redeemable_noncontrolling_interest": [
+        "RedeemableNoncontrollingInterestEquityCarryingAmount",
+        "RedeemableNoncontrollingInterestEquityOtherCarryingAmount",
+    ],
     "total_equity": ["StockholdersEquity",
                       "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
     "total_equity_including_nci": [

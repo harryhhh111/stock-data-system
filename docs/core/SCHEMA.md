@@ -902,6 +902,11 @@ validation_results (
 )
 ```
 
+US snapshot 的 `balance_equation` 按 `total_assets = total_liabilities +
+redeemable_noncontrolling_interest + total_equity` 校验，并允许用
+`total_equity_including_nci` 替代 parent equity。`redeemable_noncontrolling_interest`
+来自两个 SEC 可赎回少数股东权益标签，只进入版本事实和校验 pivot，不是 current snapshot 输出字段。
+
 ## sync_progress 表
 
 跟踪每只股票的同步状态和增量判断：

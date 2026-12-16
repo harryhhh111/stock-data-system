@@ -29,6 +29,10 @@ _CHECKSUM_SCHEMA_VERSION = "v2"
 # 同一 accession 可能同时披露多个被映射到同一 standard_field 的 SEC tag。
 # 它们并不一定是事实版本关系，必须先选 canonical tag，再做跨 filing 版本选择。
 _CANONICAL_TAG_PRIORITY: dict[str, tuple[str, ...]] = {
+    "redeemable_noncontrolling_interest": (
+        "RedeemableNoncontrollingInterestEquityCarryingAmount",
+        "RedeemableNoncontrollingInterestEquityOtherCarryingAmount",
+    ),
     "revenues": (
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",

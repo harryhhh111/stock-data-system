@@ -48,6 +48,7 @@ PIVOT_FIELDS = [
     "total_liabilities",
     "total_equity",
     "total_equity_including_nci",
+    "redeemable_noncontrolling_interest",
     "total_current_assets",
     "cash_and_equivalents",
     "net_cash_from_operations",
@@ -59,6 +60,7 @@ _INSTANT_FIELDS = {
     "total_liabilities",
     "total_equity",
     "total_equity_including_nci",
+    "redeemable_noncontrolling_interest",
     "total_current_assets",
     "cash_and_equivalents",
 }
@@ -395,17 +397,18 @@ def check_logic_us_snapshot(
         stock_code = row["stock_code"]
         rd = str(row["report_date"])
         total_equity_nci = row.get("total_equity_including_nci")
+        redeemable_nci = row.get("redeemable_noncontrolling_interest") or 0
         current_assets = row.get("total_current_assets")
         cash_equiv = row.get("cash_and_equivalents")
 
         # 会计等式
-        rhs = total_liabilities + total_equity
+        rhs = total_liabilities + redeemable_nci + total_equity
         if total_assets != 0:
             diff_ratio = abs(total_assets - rhs) / abs(total_assets)
             if diff_ratio > tolerance_ratio:
                 # 尝试用 total_equity_including_nci
                 if total_equity_nci is not None:
-                    rhs2 = total_liabilities + total_equity_nci
+                    rhs2 = total_liabilities + redeemable_nci + total_equity_nci
                     diff2 = abs(total_assets - rhs2) / abs(total_assets)
                     if diff2 <= tolerance_ratio:
                         continue  # 用含 NCI 的权益就平了，跳过
@@ -416,11 +419,11 @@ def check_logic_us_snapshot(
                         report_date=rd,
                         check_name="balance_equation",
                         severity="error",
-                        field_name="total_assets vs total_liabilities + total_equity",
-                        actual_value=f"assets={total_assets:,.0f}, liab+equity={rhs:,.0f}, diff={diff_ratio:.2%}",
+                        field_name="total_assets vs total_liabilities + redeemable_nci + total_equity",
+                        actual_value=f"assets={total_assets:,.0f}, liab+redeemable_nci+equity={rhs:,.0f}, diff={diff_ratio:.2%}",
                         expected_value="diff < 1%",
                         message=f"Balance sheet equation off by {diff_ratio:.2%}",
-                        suggestion="Check if NCI (non-controlling interest) is recorded separately",
+                        suggestion="Check temporary equity and NCI (non-controlling interest)",
                     )
                 )
 

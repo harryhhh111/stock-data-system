@@ -95,6 +95,30 @@ class TestUSGAAPTransformer:
         assert len(records) == 1
         assert records[0]["total_equity"] == 38000  # direct tag wins
 
+    @pytest.mark.parametrize("tag", [
+        "RedeemableNoncontrollingInterestEquityCarryingAmount",
+        "RedeemableNoncontrollingInterestEquityOtherCarryingAmount",
+    ])
+    def test_transform_balance_redeemable_nci(self, tag):
+        from core.fetchers.us_financial import USFinancialFetcher
+
+        facts = {"facts": {"us-gaap": {tag: {"units": {"USD": [{
+            "end": "2026-08-31",
+            "fp": "Q1",
+            "filed": "2026-10-07",
+            "accn": "0001144879-26-000059",
+            "val": 2010873000,
+            "form": "10-Q",
+            "frame": "CY2026Q3I",
+        }]}}}}}
+        fetcher = USFinancialFetcher()
+        df = fetcher.extract_table(facts, fetcher.BALANCE_TAGS)
+        records = USGAAPTransformer().transform_balance(
+            df, stock_code="APLD", cik="0001144879"
+        )
+        assert len(records) == 1
+        assert records[0]["redeemable_noncontrolling_interest"] == 2010873000
+
     def test_transform_income_all_keys_equal(self, sample_sec_facts):
         """所有记录应有相同的 key 集合（upsert 要求）。"""
         from core.fetchers.us_financial import USFinancialFetcher

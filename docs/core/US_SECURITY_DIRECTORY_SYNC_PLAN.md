@@ -261,4 +261,19 @@ submissions。§9.3 的冲突判定保留了真实历史差异，但原模型缺
   快照 2026 年 9 月季度从 4 只恢复至 827 只，MTDR/ADT/CHTR/XOM 均已进入三季度。
 - 实际 FCF+ROE 返回 30 条：25 条报告期为 2026-09-30、2 条为 2026-10-31，
   30/30 有公告日；一条 2024 年旧数据正确显示过时。validate 另记录 3343 个错误、4698 个警告，
-  不作为内容质量已通过声明。30 个补充清单条目另有 review_by 过期告警，留待单独复核。
+  不作为内容质量已通过声明。
+- 31 个补充清单人工条目已于 2026-12-07 逐条核对 active US universe、当前指数覆盖及目录预检，
+  复核期续至 2027-03-07。BK/IAC/PSTG/SATS 分别经 BNY/PPLI/P/ECHO 进入指数覆盖，
+  原补充登记保留且同步去重；ROKU 的自动登记保持不变。实际 loader 返回 64 项且无过期告警。
+- 资产负债校验已接入 `redeemable_noncontrolling_interest` 的 SEC 映射、selector 优先级和会计等式，
+  联合回归 211 项通过、3 项跳过。对最近季度 44 条资产负债报警的真实 SEC 只读评估中，23 条有
+  可赎回少数股东权益，20 条纳入后精确平账；APLD 的剩余差异仍保留报警。
+- 经用户明确授权后，生产定向 reparse 处理最新 raw snapshot 含目标标签的 226 只股票，首轮 210 只成功、
+  16 只失败，写入 10261 条目标事实；运行日志为 `logs/redeemable_nci_reparse_20261207_scoped.log`。
+  后续同步补上了 CPB/HST/NBIS。截至 2026-12-16，该字段共有 10394 条事实、覆盖 214 只股票；
+  原失败项仍有 AGO/AMG/ATR/CMCSA/CRL/IFF/KKR/KTOS/MCO/PFG/STWD/VTR/WTM 未补齐，
+  其 raw `content_hash` 与 context 不匹配，不能宣称 226 只全部回填成功。
+- 用户已在 root 下重启 `stock-scheduler.service`，服务复核为 `active/running`。新 validate 批次
+  `20261217_015239` 记录 2165 个错误、4699 个警告、1 个信息；`balance_equation` 从基线
+  `20261207_144731` 的 2877 条、325 只股票降至 1699 条、276 只股票。ACHC 的该报警已消失，
+  APLD 最新季度仍保留 1.60% 差异报警。校验日志为 `logs/us_validate_redeemable_nci_20261216.log`。

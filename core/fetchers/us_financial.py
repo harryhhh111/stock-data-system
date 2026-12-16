@@ -819,6 +819,8 @@ class USFinancialFetcher(BaseFetcher):
         "AccumulatedOtherComprehensiveIncomeLossNetOfTax": "accumulated_other_ci",
         "TreasuryStockValue": "treasury_stock",
         "NoncontrollingInterest": "noncontrolling_interest",
+        "RedeemableNoncontrollingInterestEquityCarryingAmount": "redeemable_noncontrolling_interest",
+        "RedeemableNoncontrollingInterestEquityOtherCarryingAmount": "redeemable_noncontrolling_interest",
         "StockholdersEquity": "total_equity",
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": "total_equity_including_nci",
     }
