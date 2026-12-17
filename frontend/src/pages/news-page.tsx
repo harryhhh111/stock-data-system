@@ -34,17 +34,14 @@ function bjShort(iso: string | null) {
   });
 }
 
-// 置顶条目：单行紧凑行（参考金十/aihot 置顶区形态），点击「详情」展开完整卡片
+// 置顶条目：单行紧凑行（参考金十/aihot 置顶区形态），点击标题或「详情」展开完整卡片
 export function PinnedRow({ rank, entry }: { rank: number; entry: NewsEntry }) {
   const [open, setOpen] = useState(false);
-  const link = safeHttpUrl(entry.url);
   const title = entry.title_zh || entry.title;
   return <li className="py-1.5">
     <div className="flex items-center gap-2 text-sm">
       <span className={`w-5 shrink-0 text-right font-semibold ${rank <= 3 ? 'text-red-600' : 'text-muted-foreground'}`}>{rank}</span>
-      {link
-        ? <a href={link} target="_blank" rel="noopener noreferrer" className="font-medium hover:text-primary truncate">{title}</a>
-        : <span className="font-medium truncate">{title}</span>}
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-medium hover:text-primary truncate text-left">{title}</button>
       {entry.title_zh && <span className="shrink-0 rounded-sm border px-1 py-0.5 text-xs text-muted-foreground">AI 译</span>}
       <span className="ml-auto shrink-0 text-xs text-muted-foreground">
         <StockRelations entry={entry} compact />
@@ -66,8 +63,8 @@ function safeHttpUrl(url: string) {
 // 信息流条目（aihot.news 形态）：左列序号+时间，右列来源行/标题/摘要，
 // 单列按时间排列，日期分组之间用分隔线而非卡片网格。
 export function NewsRow({ rank, entry, selectedStock = '' }: { rank: number; entry: NewsEntry; selectedStock?: string }) {
+  const [open, setOpen] = useState(false);
   const [showSources, setShowSources] = useState(false);
-  const link = safeHttpUrl(entry.url);
   const timeLabel = entry.time_unknown ? '时间未知'
     : entry.date_only ? '仅日期'
     : bjShort(entry.published_at)?.slice(6);  // HH:mm
@@ -88,10 +85,11 @@ export function NewsRow({ rank, entry, selectedStock = '' }: { rank: number; ent
         {entry.title_zh && <span className="rounded-sm border px-1 py-0.5">AI 译</span>}
       </div>
       <div className="text-sm font-medium leading-snug mt-1">
-        {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="hover:text-primary">{entry.title_zh || entry.title}<ExternalLink className="inline w-3 h-3 ml-1" /></a> : (entry.title_zh || entry.title)}
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="hover:text-primary text-left">{entry.title_zh || entry.title}</button>
       </div>
       {entry.summary_zh && <p className="text-xs mt-1 leading-relaxed">{entry.summary_zh}<span className="text-muted-foreground">（AI 译）</span></p>}
       {!entry.summary_zh && entry.excerpt && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{entry.excerpt}</p>}
+      {!entry.summary_zh && !entry.excerpt && <p className="text-xs text-muted-foreground mt-1">AI 摘要不可用，当前展示已有原始信息。</p>}
       {entry.title_zh && <details className="text-xs text-muted-foreground mt-1"><summary className="cursor-pointer">原标题对照</summary><p className="mt-1">{entry.title}</p></details>}
       <div className="text-xs text-muted-foreground mt-1 flex flex-wrap gap-x-2">
         <span>{entryTimeText(entry)}</span>
@@ -106,6 +104,7 @@ export function NewsRow({ rank, entry, selectedStock = '' }: { rank: number; ent
           <span className="text-muted-foreground">{s.published_at ? ` · ${bjTime(s.published_at)}（北京时间）` : ''}</span>
         </li>)}
       </ul>}
+      {open && <div className="mt-2"><NewsCard entry={entry} /></div>}
     </div>
   </li>;
 }
@@ -127,12 +126,14 @@ export function NewsCard({ entry }: { entry: NewsEntry }) {
     <CardContent className="py-4">
       <div className="text-sm font-medium leading-snug">
         {entry.importance === 'high' && <span className="inline-flex items-center rounded-sm bg-amber-100 text-amber-800 px-1.5 py-0.5 text-xs mr-1.5 align-middle">重要</span>}
-        {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="hover:text-primary">{entry.title_zh || entry.title}<ExternalLink className="inline w-3 h-3 ml-1" /></a> : (entry.title_zh || entry.title)}
+        <span>{entry.title_zh || entry.title}</span>
         {entry.title_zh && <span className="inline-flex items-center rounded-sm border px-1 py-0.5 text-xs text-muted-foreground ml-1.5 align-middle">AI 译</span>}
       </div>
       {entry.summary_zh && <p className="text-xs mt-1">{entry.summary_zh}<span className="text-muted-foreground">（AI 译）</span></p>}
       {!entry.summary_zh && entry.excerpt && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{entry.excerpt}</p>}
+      {!entry.summary_zh && !entry.excerpt && <p className="text-xs text-muted-foreground mt-1">AI 摘要不可用，当前展示已有原始信息。</p>}
       {entry.title_zh && <details className="text-xs text-muted-foreground mt-1"><summary className="cursor-pointer">原标题对照</summary><p className="mt-1">{entry.title}</p></details>}
+      {link && <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center text-xs text-primary hover:underline mt-2">查看原文<ExternalLink className="w-3 h-3 ml-1" /></a>}
       <div className="text-xs text-muted-foreground mt-2 flex flex-wrap gap-x-2 gap-y-1 items-center">
         <span className="inline-flex items-center rounded-sm border px-1.5 py-0.5">{KIND_BADGE[entry.source_kind] ?? entry.source_kind}</span>
         {entry.media_source && <span>{entry.media_source}</span>}

@@ -248,6 +248,21 @@ MEDIA_SEEDS: dict[str, dict] = {
         "match_terms": ["Nebius", "NBIS"],
         "finnhub_symbol": "NBIS",
     },
+    "CRWV": {
+        "google_query": "CoreWeave",
+        "match_terms": ["CoreWeave", "CRWV"],
+        "finnhub_symbol": "CRWV",
+    },
+    "SNDK": {
+        "google_query": "Sandisk",
+        "match_terms": ["Sandisk", "SNDK"],
+        "finnhub_symbol": "SNDK",
+    },
+    "MSTR": {
+        "google_query": "Strategy bitcoin OR MicroStrategy",
+        "match_terms": ["Strategy", "MicroStrategy", "MSTR"],
+        "finnhub_symbol": "MSTR",
+    },
 }
 
 MEDIA_PLATFORMS = ("google_news_rss", "finnhub")

@@ -74,3 +74,29 @@ test('信息流和置顶折叠公司标签，详情完整展示公司及理由',
   assert.match(detail, /href="https:\/\/example.com\/mu"/);
   assert.match(detail, /href="https:\/\/example.com\/wdc"/);
 });
+
+const aiEntry: NewsEntry = {
+  ...multiCompanyEntry,
+  title_zh: '共享新闻中文标题',
+  summary_zh: '这是 AI 生成的中文摘要。',
+};
+
+test('置顶和时间流标题用于站内展开而非直接跳转外链', () => {
+  for (const html of [
+    renderToString(<PinnedRow rank={1} entry={aiEntry} />),
+    renderToString(<NewsRow rank={1} entry={aiEntry} />),
+  ]) {
+    assert.match(html, /aria-expanded="false"/);
+    assert.match(html, /共享新闻中文标题/);
+    assert.doesNotMatch(html, /<a href="https:\/\/example.com\/story"[^>]*>共享新闻中文标题/);
+  }
+});
+
+test('详情展示 AI 摘要且仅保留明确的查看原文外链', () => {
+  const detail = renderToString(<NewsCard entry={aiEntry} />);
+
+  assert.match(detail, /这是 AI 生成的中文摘要。/);
+  assert.match(detail, /查看原文/);
+  assert.match(detail, /<a href="https:\/\/example.com\/story"[^>]*target="_blank"/);
+  assert.doesNotMatch(detail, /<a href="https:\/\/example.com\/story"[^>]*>共享新闻中文标题/);
+});

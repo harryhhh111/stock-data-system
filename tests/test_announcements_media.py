@@ -107,6 +107,26 @@ class TestCompanyFilter:
         assert not media_source.matches_company("Community event", "", self.terms)
 
 
+@pytest.mark.parametrize("stock_code", ["CRWV", "SNDK", "MSTR"])
+def test_new_watchlist_media_source_specs(stock_code):
+    seed = media_source.MEDIA_SEEDS[stock_code]
+    specs = media_source.media_source_specs(stock_code)
+
+    assert [spec["platform"] for spec in specs] == ["google_news_rss", "finnhub"]
+    assert seed["finnhub_symbol"] == stock_code
+    assert stock_code in seed["match_terms"]
+    assert "when%3A14d" in specs[0]["entry_url"]
+    assert specs[1]["entry_url"] == media_source.FINNHUB_COMPANY_NEWS
+
+
+def test_mstr_media_seed_matches_current_and_former_company_names():
+    terms = media_source.MEDIA_SEEDS["MSTR"]["match_terms"]
+
+    assert media_source.matches_company("Strategy purchases bitcoin", "", terms)
+    assert media_source.matches_company("MicroStrategy rebrands", "", terms)
+    assert not media_source.matches_company("MSTRX unrelated fund", "", terms)
+
+
 # ── 采集集成（临时 PG 集群）───────────────────────────────
 
 @pytest.fixture(scope="module")
