@@ -60,6 +60,7 @@ GRANT USAGE ON SCHEMA public TO us_financial_phase2_writer;
 -- ═══════════════════════════════════════════════════════════
 GRANT SELECT, INSERT ON TABLE
     raw_snapshot_version,
+    raw_snapshot_original_payload,
     raw_snapshot_observation,
     us_financial_fact_version,
     us_financial_fact_conflict,
@@ -73,6 +74,7 @@ TO us_financial_phase2_writer;
 -- 显式回收 UPDATE/DELETE/TRUNCATE（防御通过成员继承获得额外权限）
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
     raw_snapshot_version,
+    raw_snapshot_original_payload,
     raw_snapshot_observation,
     us_financial_fact_version,
     us_financial_fact_conflict,
@@ -183,7 +185,7 @@ SELECT
 FROM information_schema.table_privileges
 WHERE grantee = 'US_FINANCIAL_PHASE2_WRITER'
   AND table_name IN (
-      'raw_snapshot_version', 'raw_snapshot_observation',
+      'raw_snapshot_version', 'raw_snapshot_original_payload', 'raw_snapshot_observation',
       'us_financial_fact_version', 'us_financial_fact_conflict', 'us_financial_fact_staging'
   )
 GROUP BY table_name;

@@ -71,6 +71,46 @@ class TestVersionOnlyIngest:
         with pytest.raises(ValueError, match="FetchContext"):
             us_market._process_us_company_data(fetcher, {"facts": {}}, None)
 
+    def test_reparse_prefers_original_payload_over_lossy_jsonb(self, monkeypatch):
+        original = {"cik": 51253, "entityName": "Moody’s\u00a0Corporation", "facts": {}}
+        payload = json.dumps(original, ensure_ascii=True)
+        rows = iter([
+            [("MCO",)],
+            [(9, "source-hash", {"cik": 51253, "entityName": "Moody?s?Corporation"})],
+            [(payload, "source-hash")],
+        ])
+        monkeypatch.setattr(us_market, "execute", lambda *args, **kwargs: next(rows))
+        process = MagicMock(return_value=us_market.VERSION_LAYER_TABLES)
+        monkeypatch.setattr(us_market, "_process_us_company_data", process)
+
+        result = us_market.sync_us_market_reparse(
+            SimpleNamespace(us_tickers="MCO", force_reparse=False)
+        )
+
+        assert result["success"] == 1
+        assert result["failed"] == 0
+        assert process.call_args.args[1] == original
+        assert process.call_args.args[2].content_hash == "source-hash"
+
+    def test_reparse_rejects_original_payload_hash_mismatch(self, monkeypatch, caplog):
+        rows = iter([
+            [("MCO",)],
+            [(9, "source-hash", {"cik": 51253})],
+            [('{"cik": 51253}', "other-hash")],
+        ])
+        monkeypatch.setattr(us_market, "execute", lambda *args, **kwargs: next(rows))
+        process = MagicMock()
+        monkeypatch.setattr(us_market, "_process_us_company_data", process)
+
+        result = us_market.sync_us_market_reparse(
+            SimpleNamespace(us_tickers="MCO", force_reparse=False)
+        )
+
+        assert result["success"] == 0
+        assert result["failed"] == 1
+        assert "original payload hash 与 snapshot 不匹配" in caplog.text
+        process.assert_not_called()
+
     def test_us_market_module_has_no_old_table_upsert(self):
         """BXP 型护栏的静态面:在线模块不再含旧宽表 upsert 路径。"""
         src = Path("core/sync/us_market.py").read_text()

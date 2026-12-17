@@ -173,6 +173,12 @@ class PermissionTester:
             "ON CONFLICT (stock_code, data_type, source, content_hash) DO NOTHING",
             label="INSERT raw_snapshot_version",
         )
+        self._expect_ok(
+            f"INSERT INTO raw_snapshot_original_payload (snapshot_id, payload_text, content_hash) "
+            f"VALUES ({snap_id}, '{{}}', repeat('0', 64)) "
+            f"ON CONFLICT (snapshot_id) DO NOTHING",
+            label="INSERT raw_snapshot_original_payload",
+        )
 
         # 可变 filing 表：INSERT + ON CONFLICT DO UPDATE
         self._expect_ok(
@@ -233,6 +239,14 @@ class PermissionTester:
         self._expect_denied(
             f"DELETE FROM raw_snapshot_version WHERE snapshot_id = {snap_id}",
             label="DELETE raw_snapshot_version (应拒绝)",
+        )
+        self._expect_denied(
+            f"UPDATE raw_snapshot_original_payload SET payload_text = '{{}}' WHERE snapshot_id = {snap_id}",
+            label="UPDATE raw_snapshot_original_payload (应拒绝)",
+        )
+        self._expect_denied(
+            f"DELETE FROM raw_snapshot_original_payload WHERE snapshot_id = {snap_id}",
+            label="DELETE raw_snapshot_original_payload (应拒绝)",
         )
         self._expect_denied(
             "UPDATE raw_snapshot_observation SET http_status = 200 WHERE 1=0",

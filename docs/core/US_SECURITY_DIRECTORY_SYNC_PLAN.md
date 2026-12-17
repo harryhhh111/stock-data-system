@@ -271,9 +271,22 @@ submissions。§9.3 的冲突判定保留了真实历史差异，但原模型缺
 - 经用户明确授权后，生产定向 reparse 处理最新 raw snapshot 含目标标签的 226 只股票，首轮 210 只成功、
   16 只失败，写入 10261 条目标事实；运行日志为 `logs/redeemable_nci_reparse_20261207_scoped.log`。
   后续同步补上了 CPB/HST/NBIS。截至 2026-12-16，该字段共有 10394 条事实、覆盖 214 只股票；
-  原失败项仍有 AGO/AMG/ATR/CMCSA/CRL/IFF/KKR/KTOS/MCO/PFG/STWD/VTR/WTM 未补齐，
-  其 raw `content_hash` 与 context 不匹配，不能宣称 226 只全部回填成功。
-- 用户已在 root 下重启 `stock-scheduler.service`，服务复核为 `active/running`。新 validate 批次
+  当时 AGO/AMG/ATR/CMCSA/CRL/IFF/KKR/KTOS/MCO/PFG/STWD/VTR/WTM 因 raw `content_hash`
+  与 context 不匹配而未补齐，后续修复见下。
+- 用户已在 root 下重启 `stock-scheduler.service`，服务复核为 `active/running`。validate 批次
   `20261217_015239` 记录 2165 个错误、4699 个警告、1 个信息；`balance_equation` 从基线
   `20261207_144731` 的 2877 条、325 只股票降至 1699 条、276 只股票。ACHC 的该报警已消失，
   APLD 最新季度仍保留 1.60% 差异报警。校验日志为 `logs/us_validate_redeemable_nci_20261216.log`。
+- 针对此前 13 只股票的 `SQL_ASCII + JSONB` 原文损坏，已执行
+  `scripts/add_raw_snapshot_original_payload.sql` 创建 `raw_snapshot_original_payload`，以 ASCII 转义 TEXT
+  保存原文，不覆盖既有不可变快照。AGO/AMG/ATR/CMCSA/CRL/IFF/KKR/KTOS/MCO/PFG/STWD/VTR/WTM
+  的归档均通过原文哈希、facts 相等及差异仅限 `entityName` 预检，侧表补入 13 条且幂等复核通过。
+  专用 worker 权限脚本因当前数据库用户没有 CREATEROLE 而未应用；当前运行账号已有本表所需权限。
+- 上述 13 只定向 reparse 为 13/13 成功、0 失败，耗时 495.5 秒，新增 1204 条
+  `redeemable_noncontrolling_interest` 事实；全库该字段现有 11598 条事实、覆盖 227 只股票。
+  日志为 `logs/sql_ascii_payload_reparse_20261217.log`。服务于 2026-12-17 14:58:50 CST 重启并确认
+  `active/running`；联合回归 274 项通过、3 项跳过。
+- 修复后的 validate 批次 `20261217_150024` 记录 2068 个错误、4700 个警告、1 个信息；
+  `balance_equation` 从上一批 1699 条、276 只股票降至 1602 条、271 只股票。ACHC 继续无该报警，
+  APLD 2026-08-30 报告期仍保留 1.60% 差异报警，说明真实剩余差异未被静默消除。校验日志为
+  `logs/us_validate_sql_ascii_payload_20261217.log`。

@@ -762,9 +762,14 @@ cik, sic_code, fiscal_year_end, sec_filing_count
 | 表 | 实际字段 |
 |---|---|
 | `raw_snapshot_version` | `snapshot_id, stock_code, data_type, source, api_params, fetched_at, source_last_modified, content_hash, raw_data, parser_status, parser_git_sha, parsed_at, error_message, created_at` |
+| `raw_snapshot_original_payload` | `snapshot_id, payload_text, content_hash, created_at` |
 | `raw_snapshot_observation` | `observation_id, snapshot_id, fetched_at, http_status, source_last_modified, request_id, job_id, created_at, fetch_source` |
 | `us_filing` | `accession_no, stock_code, cik, form, filed_date, report_date, fiscal_year, fiscal_period, is_amendment, amendment_of, source_snapshot_id, metadata, created_at, updated_at` |
 | `us_ingest_run` | `run_id, snapshot_id, parser_git_sha, started_at, finished_at, status, facts_inserted, facts_repeated, facts_conflicted, facts_reviewed, error_message, manifest` |
+
+`raw_snapshot_original_payload` 以 TEXT 保存 sort-keys、ASCII 转义的原始 JSON，避免 SQL_ASCII
+数据库的 JSONB 编码转换破坏 Unicode。它与 `raw_snapshot_version` 一样只允许追加；
+company facts reparse 优先读取该原文，旧快照没有侧表时仍使用 JSONB，并保留原有哈希校验。
 
 #### 不可变事实与选择审计
 

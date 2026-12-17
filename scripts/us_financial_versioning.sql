@@ -28,6 +28,16 @@ CREATE TABLE IF NOT EXISTS raw_snapshot_version (
 CREATE INDEX IF NOT EXISTS idx_raw_snapshot_version_lookup
     ON raw_snapshot_version(stock_code, data_type, source, fetched_at DESC);
 
+CREATE TABLE IF NOT EXISTS raw_snapshot_original_payload (
+    snapshot_id          BIGINT PRIMARY KEY REFERENCES raw_snapshot_version(snapshot_id),
+    payload_text         TEXT NOT NULL,
+    content_hash         CHAR(64) NOT NULL,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE raw_snapshot_original_payload IS
+    'ASCII-escaped original JSON payload; preserves Unicode under SQL_ASCII without modifying raw_snapshot_version';
+
 -- 轻量抓取事件记录：每次实际请求一条，即使 snapshot 复用
 CREATE TABLE IF NOT EXISTS raw_snapshot_observation (
     observation_id      BIGSERIAL PRIMARY KEY,

@@ -248,6 +248,12 @@ def save_raw_snapshot(
         logger.error("raw_snapshot 保存失败: stock=%s type=%s err=%s", stock_code, data_type, exc)
 
 
+def _serialize_original_payload(raw_data: Any) -> str:
+    import json as _json
+
+    return _json.dumps(raw_data, sort_keys=True, ensure_ascii=True, default=str)
+
+
 def get_or_create_raw_snapshot_version(
     stock_code: str,
     data_type: str,
@@ -262,7 +268,8 @@ def get_or_create_raw_snapshot_version(
     """获取或创建 raw_snapshot_version 行，按 content_hash 去重。
 
     相同 (stock_code, data_type, source, content_hash) 已存在时直接复用 snapshot_id；
-    否则插入新行。返回 snapshot_id。
+    否则插入新行。原文以 ASCII 转义 JSON 存入不可变侧表，避免 SQL_ASCII
+    数据库的 JSONB 编码转换损坏 Unicode。返回 snapshot_id。
     """
     import json as _json
 
@@ -275,6 +282,7 @@ def get_or_create_raw_snapshot_version(
         data_to_store = raw_data.to_dict(orient="records")
         data_to_store = _sanitize_records(data_to_store)
 
+    original_payload = _serialize_original_payload(data_to_store)
     if _check_db_encoding() == "SQL_ASCII":
         def _ascii_sanitize(obj):
             if isinstance(obj, dict):
@@ -320,13 +328,34 @@ def get_or_create_raw_snapshot_version(
                 ),
             )
             result = cur.fetchall()
+            if not result or result[0][0] is None:
+                raise RuntimeError(
+                    f"无法获取或创建 raw_snapshot_version: stock={stock_code} "
+                    f"data_type={data_type} hash={content_hash}"
+                )
+            snapshot_id = result[0][0]
+            cur.execute(
+                """
+                INSERT INTO raw_snapshot_original_payload (
+                    snapshot_id, payload_text, content_hash
+                )
+                VALUES (%s, %s, %s)
+                ON CONFLICT (snapshot_id) DO NOTHING
+                """,
+                (snapshot_id, original_payload, content_hash),
+            )
+            cur.execute(
+                "SELECT payload_text, content_hash FROM raw_snapshot_original_payload "
+                "WHERE snapshot_id = %s",
+                (snapshot_id,),
+            )
+            stored_payload, stored_hash = cur.fetchone()
+            if stored_payload != original_payload or stored_hash != content_hash:
+                raise RuntimeError(
+                    f"raw_snapshot_original_payload 与来源不匹配: snapshot_id={snapshot_id}"
+                )
         conn.commit()
 
-    if not result or result[0][0] is None:
-        raise RuntimeError(
-            f"无法获取或创建 raw_snapshot_version: stock={stock_code} data_type={data_type} hash={content_hash}"
-        )
-    snapshot_id = result[0][0]
     logger.info(
         "raw_snapshot_version 已就绪: stock=%s type=%s source=%s snapshot_id=%s",
         stock_code, data_type, source, snapshot_id,

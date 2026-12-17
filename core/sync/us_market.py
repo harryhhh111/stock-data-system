@@ -404,7 +404,21 @@ def sync_us_market_reparse(args) -> dict:
             )
             if version_row:
                 snapshot_id, content_hash, facts = version_row[0]
-                if isinstance(facts, str):
+                payload_row = execute(
+                    "SELECT payload_text, content_hash FROM raw_snapshot_original_payload "
+                    "WHERE snapshot_id = %s",
+                    (snapshot_id,),
+                    fetch=True,
+                )
+                if payload_row:
+                    payload_text, payload_hash = payload_row[0]
+                    if payload_hash != content_hash:
+                        raise ValueError(
+                            f"{ticker}: original payload hash 与 snapshot 不匹配: "
+                            f"{payload_hash} vs {content_hash}"
+                        )
+                    facts = json.loads(payload_text)
+                elif isinstance(facts, str):
                     facts = json.loads(facts)
                 cik = str(facts.get("cik", "")).strip().zfill(10)
                 ctx = FetchContext(
